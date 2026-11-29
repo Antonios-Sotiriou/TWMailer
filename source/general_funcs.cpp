@@ -28,7 +28,6 @@ bool isValidUsername(const std::string &username)
     // Prüft jedes Zeichen
     for (char character : username)
     {
-
         if (!((character >= 'a' && character <= 'z') ||
               (character >= '0' && character <= '9')))
         {
@@ -194,7 +193,6 @@ static int list(std::string data, std::string mail_spool_directory, std::string 
     // Liest alle gespeicherten Nachrichten
     while (std::getline(file, sender))
     {
-
         if (!std::getline(file, subject))
         {
             return -1;
@@ -306,7 +304,6 @@ static int read(std::string data, std::string mail_spool_directory, std::string 
     // Liest alle gespeicherten Nachrichten
     while (std::getline(file, sender))
     {
-
         if (!std::getline(file, subject))
         {
             return -1;
@@ -320,7 +317,6 @@ static int read(std::string data, std::string mail_spool_directory, std::string 
         // Liest den Nachrichteninhalt bis zum Endzeichen
         while (std::getline(file, line))
         {
-
             if (line == ".")
             {
                 end_found = true;

@@ -47,8 +47,8 @@ int main(int argc, char **argv)
     // Create the mail Spool directory if its not exist.
     namespace fs = std::filesystem;
     std::string new_dir = std::string(CURRENT_DIR) + "/" + argv[2];
-    if (!fs::exists(new_dir))
-    { // Check if user folder exists and if not create it.
+    if (!fs::exists(new_dir)) // Check if user folder exists and if not create it.
+    { 
         if (!fs::create_directory(new_dir))
         {
             fprintf(stdout, "Create user directory failed!\n");
