@@ -54,7 +54,7 @@ int dispatchUserRequest(std::string data, std::string mail_spool_directory, std:
 
     if (method == "SEND")
     {
-        fprintf(stdout, "User sended a message! Run save message pipeline\n");
+        // User sended a message! Run save message pipeline
         int result = send(data, mail_spool_directory);
         if (result == EXIT_SUCCESS)
         {
@@ -64,17 +64,17 @@ int dispatchUserRequest(std::string data, std::string mail_spool_directory, std:
     }
     else if (method == "LIST")
     {
-        fprintf(stdout, "User requested message list!\n");
+        // User requested message list
         return list(data, mail_spool_directory, response); // Erstellt die Nachrichtenliste für den Client
     }
     else if (method == "READ")
     {
-        fprintf(stdout, "User requested message read!\n");
+        // User requested message read
         return read(data, mail_spool_directory, response); // Liest eine bestimmte Nachricht
     }
     else if (method == "DEL")
     {
-        fprintf(stdout, "User requested message delete!\n");
+        // User requested message delete
         int result = del(data, mail_spool_directory);
         if (result == EXIT_SUCCESS)
         {

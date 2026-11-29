@@ -8,6 +8,8 @@
 #include <string.h>
 #include <signal.h>
 #include <string>
+#include <thread>
+#include <mutex>
 
 #include "../headers/general_funcs.h"
 #include <filesystem>
@@ -22,7 +24,10 @@ int abortRequested = 0;
 int create_socket = -1;
 int new_socket = -1;
 
-void *clientCommunication(void *data, std::string mail_spool_directory);
+std::mutex cout_mutex;
+std::mutex spool_mutex;
+
+void clientCommunication(int current_socket, std::string mail_spool_directory);
 void signalHandler(int sig);
 
 int main(int argc, char **argv)
@@ -120,8 +125,12 @@ int main(int argc, char **argv)
         }
 
         // START CLIENT. Probably here we should implement fork or threads.
+        cout_mutex.lock();
         fprintf(stdout, "Client connected from %s:%d...\n", inet_ntoa(cliaddress.sin_addr), ntohs(cliaddress.sin_port));
-        clientCommunication(&new_socket, std::string(argv[2])); // returnValue can be ignored for now.
+        cout_mutex.unlock();
+        std::thread th(clientCommunication, new_socket, std::string(argv[2]));
+        th.detach();
+
         new_socket = -1;
     }
 
@@ -136,46 +145,53 @@ int main(int argc, char **argv)
         {
             fprintf(stderr, "close create_socket\n");
         }
-        create_socket = -1;
     }
 
     free(mail_spool_dir);
 
     return EXIT_SUCCESS;
 }
-void *clientCommunication(void *data, std::string mail_spool_directory)
+void clientCommunication(int current_socket, std::string mail_spool_directory)
 {
     char buffer[BUF];
     int size;
-    int *current_socket = (int *)data;
 
     // SEND welcome message
     strcpy(buffer, "Connected to Server!\r\n");
-    if (send(*current_socket, buffer, strlen(buffer), 0) == -1)
+    if (send(current_socket, buffer, strlen(buffer), 0) == -1)
     {
-        fprintf(stderr, "send failed\n");
-        return NULL;
+        shutdown(current_socket, SHUT_RDWR);
+        close(current_socket);
+        return;
     }
 
     while (1)
     {
         // RECEIVE
-        size = recv(*current_socket, buffer, BUF - 1, 0);
+        size = recv(current_socket, buffer, BUF - 1, 0);
         if (size == -1)
         {
             if (abortRequested)
             {
+                // User pressed cntrl-C and terminated the program with a SIGKILL
+                cout_mutex.lock();
                 fprintf(stderr, "recv error after aborted\n");
+                cout_mutex.unlock();
             }
             else
             {
+                // An error has occured!
+                cout_mutex.lock();
                 fprintf(stderr, "recv error\n");
+                cout_mutex.unlock();
             }
             break;
         }
         else if (size == 0)
         {
+            cout_mutex.lock();
             fprintf(stdout, "Client closed remote socket\n");
+            cout_mutex.unlock();
             break;
         }
         buffer[size] = '\0';
@@ -188,42 +204,44 @@ void *clientCommunication(void *data, std::string mail_spool_directory)
         std::string received_data(buffer);
 
         std::string response;
+        spool_mutex.lock();
         if (dispatchUserRequest(received_data, mail_spool_directory, response) == -1)
-        { // We parse the command the user entered and initializing twmail struct.
-
-            if (send(*current_socket, "ERR\n", 4, 0) == -1)
+        {
+            if (send(current_socket, "ERR\n", 4, 0) == -1)
             {
-                fprintf(stderr, "send answer failed\n");
-                return NULL;
+                // send answer failed
+                spool_mutex.unlock();
+                break;
             }
-
+            spool_mutex.unlock();
             continue;
         }
+        spool_mutex.unlock();
 
-        memset(&buffer, '\0', BUF); // reset received_data for the next command.
+        memset(&buffer, 0, BUF); // reset received_data for the next command.
 
-        if (send(*current_socket, response.c_str(), response.length(), 0) == -1)
+        if (send(current_socket, response.c_str(), response.length(), 0) == -1)
         {
-            fprintf(stderr, "send answer failed\n");
-            return NULL;
+            break;
         }
     }
 
     // closes/frees the descriptor if not already
-    if (*current_socket != -1)
+    if (current_socket != -1)
     {
-        if (shutdown(*current_socket, SHUT_RDWR) == -1)
+        if (shutdown(current_socket, SHUT_RDWR) == -1)
         {
+            cout_mutex.lock();
             fprintf(stderr, "shutdown new_socket\n");
+            cout_mutex.unlock();
         }
-        if (close(*current_socket) == -1)
+        if (close(current_socket) == -1)
         {
+            cout_mutex.lock();
             fprintf(stderr, "close new_socket\n");
+            cout_mutex.unlock();
         }
-        *current_socket = -1;
     }
-
-    return NULL;
 }
 void signalHandler(int sig)
 {
