@@ -35,7 +35,7 @@ bool authenticateLdap(const std::string &username, const std::string &password)
     if (rc != LDAP_SUCCESS)
     {
         fprintf(stderr, "ldap_init failed\n");
-        return EXIT_FAILURE;
+        return false;
     }
     // printf("connected to LDAP server %s\n", ldapUri); // ############################### Debug print
 
@@ -51,7 +51,7 @@ bool authenticateLdap(const std::string &username, const std::string &password)
         // https://www.openldap.org/software/man.cgi?query=ldap_err2string&sektion=3&apropos=0&manpath=OpenLDAP+2.4-Release
         fprintf(stderr, "ldap_set_option(PROTOCOL_VERSION): %s\n", ldap_err2string(rc));
         ldap_unbind_ext_s(ldapHandle, NULL, NULL);
-        return EXIT_FAILURE;
+        return false;
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -78,7 +78,7 @@ bool authenticateLdap(const std::string &username, const std::string &password)
     {
         fprintf(stderr, "ldap_start_tls_s(): %s\n", ldap_err2string(rc));
         ldap_unbind_ext_s(ldapHandle, NULL, NULL);
-        return EXIT_FAILURE;
+        return false;
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -111,7 +111,7 @@ bool authenticateLdap(const std::string &username, const std::string &password)
     {
         // fprintf(stderr, "LDAP bind error: %s\n", ldap_err2string(rc)); // ############################### Debug print
         ldap_unbind_ext_s(ldapHandle, NULL, NULL);
-        return EXIT_FAILURE;
+        return false;
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -147,7 +147,7 @@ bool authenticateLdap(const std::string &username, const std::string &password)
     {
         fprintf(stderr, "LDAP search error: %s\n", ldap_err2string(rc));
         ldap_unbind_ext_s(ldapHandle, NULL, NULL);
-        return EXIT_FAILURE;
+        return false;
     }
     // https://linux.die.net/man/3/ldap_count_entries
     // printf("Total results: %d\n", ldap_count_entries(ldapHandle, searchResult)); // ############################### Debug print
@@ -215,5 +215,5 @@ bool authenticateLdap(const std::string &username, const std::string &password)
     ldap_unbind_ext_s(ldapHandle, NULL, NULL);
     printf("Login successfull\n");
 
-    return EXIT_SUCCESS;
+    return true;
 }

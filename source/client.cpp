@@ -20,11 +20,11 @@
 
 #define BUF 1024
 
-static void send(std::string user, std::string &outgoing);
-static void list(std::string user, std::string &outgoing);
-static void read(std::string user, std::string &outgoing);
-static void del(std::string user, std::string &outgoing);
-static bool login(std::string &user);
+static void send(std::string &outgoing);
+static void list(std::string &outgoing);
+static void read(std::string &outgoing);
+static void del(std::string &outgoing);
+static bool login(std::string &user, int current_socket);
 
 int main(int argc, char **argv)
 {
@@ -97,7 +97,7 @@ int main(int argc, char **argv)
             }
             else if (strncmp(buffer, "LOGIN", 5) == 0) {
                 if (!user_logged_in) {
-                    user_logged_in = login(user);
+                    user_logged_in = login(user, create_socket);
                     // user_logged_in = true;
                     if (!user_logged_in) {
                         printf("User login failed!\n");
@@ -136,19 +136,19 @@ int main(int argc, char **argv)
                         }
                         else if (strcmp(buffer, "LIST\n") == 0)
                         {
-                            list(user, outgoing);
+                            list(outgoing);
                         }
                         else if (strcmp(buffer, "READ\n") == 0)
                         {
-                            read(user, outgoing);
+                            read(outgoing);
                         }
                         else if (strcmp(buffer, "SEND\n") == 0)
                         {
-                            send(user, outgoing);
+                            send(outgoing);
                         }
                         else if (strcmp(buffer, "DEL\n") == 0)
                         {
-                            del(user, outgoing);
+                            del(outgoing);
                         }
                         else
                         {
@@ -202,10 +202,10 @@ int main(int argc, char **argv)
 
     return EXIT_SUCCESS;
 }
-static void send(std::string user, std::string &outgoing)
+static void send(std::string &outgoing)
 {
     outgoing = "SEND\n"; // Add the SEND command to the request.
-    outgoing += user + "\n";
+   
 
     char line[BUF]; // Temporary buffer for reading user input.
 
@@ -232,10 +232,10 @@ static void send(std::string user, std::string &outgoing)
         }
     }
 }
-static void del(std::string user, std::string &outgoing)
+static void del(std::string &outgoing)
 {
     outgoing = "DEL\n"; // Add the DEL command to the request.
-    outgoing += user + "\n"; 
+   
 
     char line[BUF]; // Temporary buffer for reading user input.
 
@@ -244,16 +244,15 @@ static void del(std::string user, std::string &outgoing)
         return;
     outgoing += line; // Add the message number to the request.
 }
-static void list(std::string user, std::string &outgoing)
+static void list(std::string &outgoing)
 {
     outgoing = "LIST\n";
-    outgoing += user + "\n"; 
+
 }
-static void read(std::string user, std::string &outgoing)
+static void read(std::string &outgoing)
 {
     outgoing = "READ\n";
-    outgoing += user + "\n"; 
-
+  
     char line[BUF];
 
     printf("Message number: ");
@@ -262,7 +261,7 @@ static void read(std::string user, std::string &outgoing)
 
     outgoing += line;
 }
-static bool login(std::string &user) {
+static bool login(std::string &user, int current_socket) {
 
     printf("User (max 8 chars): ");
     std::cin >> user;
@@ -271,9 +270,28 @@ static bool login(std::string &user) {
     if (isValidUsername(user)) {
         std::string password = getpass();
 
-        return authenticateLdap(user, password) == 0;
+        std::string request = "LOGIN\n" + user + "\n" + password + "\n"; //Sendet die Login-Daten an den Server
+
+        if (send(current_socket, request.c_str(), request.length(), 0) == -1)
+        {
+            perror("Login send error");
+            return false;
+        }
+
+        char response[BUF];
+        int size = recv(current_socket, response, BUF - 1, 0);
+
+        if (size <= 0)
+        {
+            return false;
+        }
+
+        response[size] = '\0';
+
+        return strcmp(response, "OK\n") == 0;
     }
 
     printf("Invalid Username!\n");
     return false;
 }
+

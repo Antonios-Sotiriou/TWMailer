@@ -11,10 +11,10 @@
 #define CURRENT_DIR ""
 #endif
 
-static int send(std::string data, std::string mail_spool_directory);
-static int list(std::string data, std::string mail_spool_directory, std::string &response);
-static int read(std::string data, std::string mail_spool_directory, std::string &response);
-static int del(std::string data, std::string mail_spool_directory);
+static int send(std::string data, std::string mail_spool_directory, const std::string &logged_in_user);
+static int list(std::string mail_spool_directory, const std::string &logged_in_user, std::string &response);
+static int read(std::string data, std::string mail_spool_directory, const std::string &logged_in_user, std::string &response);
+static int del(std::string data, std::string mail_spool_directory, const std::string &logged_in_user);
 
 // Prüft, ob der Benutzername gültig ist
 bool isValidUsername(const std::string &username)
@@ -38,8 +38,7 @@ bool isValidUsername(const std::string &username)
     return true;
 }
 
-/* Parses the received data seperating the individual components. Initializes a struct to hold those data. */
-int dispatchUserRequest(std::string data, std::string mail_spool_directory, std::string &response)
+int dispatchUserRequest(std::string data, std::string mail_spool_directory, const std::string &logged_in_user, std::string &response)
 {
     // The client sends actual newline characters when the user presses Enter.
     // We use "\n" as a delimiter to separate the individual lines of the received data.
@@ -54,7 +53,7 @@ int dispatchUserRequest(std::string data, std::string mail_spool_directory, std:
     if (method == "SEND")
     {
         // User sended a message! Run save message pipeline
-        int result = send(data, mail_spool_directory);
+        int result = send(data, mail_spool_directory, logged_in_user);
         if (result == EXIT_SUCCESS)
         {
             response = "OK\n"; // Gibt eine Bestätigung bei erfolgreichem Senden zurück
@@ -64,17 +63,17 @@ int dispatchUserRequest(std::string data, std::string mail_spool_directory, std:
     else if (method == "LIST")
     {
         // User requested message list
-        return list(data, mail_spool_directory, response); // Erstellt die Nachrichtenliste für den Client
+        return list(mail_spool_directory, logged_in_user, response); // Erstellt die Nachrichtenliste für den Client
     }
     else if (method == "READ")
     {
         // User requested message read
-        return read(data, mail_spool_directory, response); // Liest eine bestimmte Nachricht
+        return read(data, mail_spool_directory, logged_in_user, response); // Liest eine bestimmte Nachricht
     }
     else if (method == "DEL")
     {
         // User requested message delete
-        int result = del(data, mail_spool_directory);
+        int result = del(data, mail_spool_directory, logged_in_user);
         if (result == EXIT_SUCCESS)
         {
             response = "OK\n"; // Gibt eine Bestätigung bei erfolgreichem Senden zurück
@@ -89,11 +88,11 @@ int dispatchUserRequest(std::string data, std::string mail_spool_directory, std:
 
     return EXIT_SUCCESS;
 }
-static int send(std::string data, std::string mail_spool_directory)
+static int send(std::string data, std::string mail_spool_directory, const std::string &logged_in_user)
 {
     std::string delimiter = "\n";
-    std::string sender = data.substr(0, data.find(delimiter));
-    data.erase(0, data.find(delimiter) + delimiter.length());
+    // Der Absender wird aus der serverseitigen Session übernommen.
+    std::string sender = logged_in_user;
 
     std::string receiver = data.substr(0, data.find(delimiter));
     data.erase(0, data.find(delimiter) + delimiter.length());
@@ -158,12 +157,12 @@ static int send(std::string data, std::string mail_spool_directory)
     return EXIT_SUCCESS;
 }
 // Erstellt eine Liste der Nachrichten
-static int list(std::string data, std::string mail_spool_directory, std::string &response)
+static int list(std::string mail_spool_directory, const std::string &logged_in_user, std::string &response)
 {
     std::string delimiter = "\n";
 
-    // Liest den Benutzernamen aus der Anfrage
-    std::string username = data.substr(0, data.find(delimiter));
+    // Der Benutzername wird aus der serverseitigen Session übernommen
+    std::string username = logged_in_user;
     // Prüft den Benutzernamen
     if (!isValidUsername(username))
     {
@@ -231,28 +230,20 @@ static int list(std::string data, std::string mail_spool_directory, std::string 
 }
 
 // Liest eine bestimmte Nachricht
-static int read(std::string data, std::string mail_spool_directory, std::string &response)
+static int read(std::string data, std::string mail_spool_directory, const std::string &logged_in_user, std::string &response)
 {
     std::string delimiter = "\n";
 
-    // Liest den Benutzernamen aus der Anfrage
-    std::size_t delimiter_position = data.find(delimiter);
+    // Der Benutzername wird aus der serverseitigen Session übernommen
+    std::string username = logged_in_user;
 
-    if (delimiter_position == std::string::npos)
-    {
-        return -1;
-    }
-
-    std::string username = data.substr(0, delimiter_position);
-    // Prüft den Benutzernamen.
     if (!isValidUsername(username))
     {
         return -1;
     }
-    data.erase(0, delimiter_position + delimiter.length());
 
     // Liest die Nachrichtennummer aus der Anfrage.
-    delimiter_position = data.find(delimiter);
+    std::size_t delimiter_position = data.find(delimiter);
     std::string message_number_text = data.substr(0, delimiter_position);
 
     if (username.empty() || message_number_text.empty())
@@ -346,22 +337,21 @@ static int read(std::string data, std::string mail_spool_directory, std::string 
 
     return -1;
 }
-static int del(std::string data, std::string mail_spool_directory)
+static int del(std::string data, std::string mail_spool_directory, const std::string &logged_in_user)
 {
     std::string delimiter = "\n";
 
-    // Liest den Benutzernamen aus der Anfrage
-    std::string username = data.substr(0, data.find(delimiter));
-    // Prüft den Benutzernamen
+    // Der Benutzername wird aus der serverseitigen Session übernommen.
+    std::string username = logged_in_user;
+
     if (!isValidUsername(username))
     {
         return -1;
     }
-    data.erase(0, data.find(delimiter) + delimiter.length());
 
-    // Liest den Message-Nummer aus der Anfrage
-    int message_nummer = std::stoi(data.substr(0, data.find(delimiter)));
-    data.erase(0, data.find(delimiter) + delimiter.length());
+    // Liest die Nachrichtennummer aus der Anfrage.
+    std::string message_number_text = data.substr(0, data.find(delimiter));
+    int message_nummer = std::stoi(message_number_text);
 
     // Erstellt den Pfad zur Nachrichtendatei des Benutzers.
     std::string file_name = std::string(CURRENT_DIR) + "/" +

@@ -3,6 +3,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include "../headers/ldap_authentication.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,7 +11,6 @@
 #include <string>
 #include <thread>
 #include <mutex>
-
 #include "../headers/general_funcs.h"
 #include <filesystem>
 
@@ -156,6 +156,11 @@ void clientCommunication(int current_socket, std::string mail_spool_directory)
     char buffer[BUF];
     int size;
 
+    //Serverseitige Session
+    //speichert den angemeldeten Benutzer und den Login-Status dieser Verbindung
+    std::string logged_in_user;
+    bool authenticated = false;
+
     // SEND welcome message
     strcpy(buffer, "Connected to Server!\r\n");
     if (send(current_socket, buffer, strlen(buffer), 0) == -1)
@@ -204,19 +209,61 @@ void clientCommunication(int current_socket, std::string mail_spool_directory)
         std::string received_data(buffer);
 
         std::string response;
-        spool_mutex.lock();
-        if (dispatchUserRequest(received_data, mail_spool_directory, response) == -1)
+        //Verarbeitet den LOGIN-Befehl auf der Serverseite
+        if (received_data.rfind("LOGIN\n", 0) == 0)
         {
-            if (send(current_socket, "ERR\n", 4, 0) == -1)
+            std::string login_data = received_data.substr(6);
+
+            std::size_t username_end = login_data.find('\n');
+
+            if (username_end != std::string::npos)
             {
-                // send answer failed
-                spool_mutex.unlock();
-                break;
+                std::size_t password_end = login_data.find('\n', username_end + 1);
+
+                if (password_end != std::string::npos)
+                {
+                    std::string username = login_data.substr(0, username_end);
+                    std::string password = login_data.substr(
+                        username_end + 1,
+                        password_end - username_end - 1);
+
+                    if (isValidUsername(username) && authenticateLdap(username, password))
+                    {
+                        logged_in_user = username;
+                        authenticated = true;
+                        response = "OK\n";
+                    }
+                    else
+                    {
+                        response = "ERR\n";
+                    }
+                }
+                else
+                {
+                    response = "ERR\n";
+                }
             }
-            spool_mutex.unlock();
-            continue;
+            else
+            {
+                response = "ERR\n";
+            }
         }
-        spool_mutex.unlock();
+            else if (!authenticated)//Nur angemeldete Benutzer duerfen Befehle ausfuehren
+        {
+            
+            response = "ERR\n";
+        }
+        else
+        {
+            spool_mutex.lock();
+
+            if (dispatchUserRequest(received_data, mail_spool_directory, logged_in_user, response) == -1)
+            {
+                response = "ERR\n";
+            }
+
+            spool_mutex.unlock();
+        }
 
         memset(&buffer, 0, BUF); // reset received_data for the next command.
 
