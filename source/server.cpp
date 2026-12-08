@@ -48,7 +48,7 @@ int main(int argc, char **argv)
     namespace fs = std::filesystem;
     std::string new_dir = std::string(CURRENT_DIR) + "/" + argv[2];
     if (!fs::exists(new_dir)) // Check if user folder exists and if not create it.
-    { 
+    {
         if (!fs::create_directory(new_dir))
         {
             fprintf(stdout, "Create user directory failed!\n");
@@ -156,8 +156,8 @@ void clientCommunication(int current_socket, std::string mail_spool_directory)
     char buffer[BUF];
     int size;
 
-    //Serverseitige Session
-    //speichert den angemeldeten Benutzer und den Login-Status dieser Verbindung
+    // Serverseitige Session
+    // speichert den angemeldeten Benutzer und den Login-Status dieser Verbindung
     std::string logged_in_user;
     bool authenticated = false;
 
@@ -173,43 +173,94 @@ void clientCommunication(int current_socket, std::string mail_spool_directory)
     while (1)
     {
         // RECEIVE
-        size = recv(current_socket, buffer, BUF - 1, 0);
-        if (size == -1)
+        std::string received_data;
+        bool request_complete = false;
+
+        while (!request_complete)
         {
+            size = recv(current_socket, buffer, BUF - 1, 0);
+
+            if (size == -1)
+            {
+                if (abortRequested)
+                {
+                    cout_mutex.lock();
+                    fprintf(stderr, "recv error after aborted\n");
+                    cout_mutex.unlock();
+                }
+                else
+                {
+                    cout_mutex.lock();
+                    fprintf(stderr, "recv error\n");
+                    cout_mutex.unlock();
+                }
+                break;
+            }
+            else if (size == 0)
+            {
+                cout_mutex.lock();
+                fprintf(stdout, "Client closed remote socket\n");
+                cout_mutex.unlock();
+                break;
+            }
+
+            buffer[size] = '\0';
+            received_data += buffer;
+
+            if (received_data == "quit")
+            {
+                request_complete = true;
+                break;
+            }
+
             if (abortRequested)
-            {
-                // User pressed cntrl-C and terminated the program with a SIGKILL
-                cout_mutex.lock();
-                fprintf(stderr, "recv error after aborted\n");
-                cout_mutex.unlock();
-            }
-            else
-            {
-                // An error has occured!
-                cout_mutex.lock();
-                fprintf(stderr, "recv error\n");
-                cout_mutex.unlock();
-            }
-            break;
-        }
-        else if (size == 0)
-        {
-            cout_mutex.lock();
-            fprintf(stdout, "Client closed remote socket\n");
-            cout_mutex.unlock();
-            break;
-        }
-        buffer[size] = '\0';
+                break;
 
-        if ((strcmp(buffer, "quit") == 0) || abortRequested)
-        {
-            break;
+            std::size_t command_end = received_data.find('\n');
+
+            if (command_end < received_data.length())
+            {
+                std::string method = received_data.substr(0, command_end);
+
+                if (method == "SEND")
+                {
+                    if (received_data.size() >= 2 &&
+                        received_data.substr(received_data.length() - 2) == ".\n")
+                    {
+                        request_complete = true;
+                    }
+                }
+                else
+                {
+                    int expected = 1;
+
+                    if (method == "LOGIN")
+                        expected = 3;
+                    else if (method == "READ" || method == "DEL")
+                        expected = 2;
+
+                    int actual = 0;
+
+                    for (char character : received_data)
+                    {
+                        if (character == '\n')
+                            actual++;
+                    }
+
+                    if (actual >= expected)
+                        request_complete = true;
+                }
+            }
         }
 
-        std::string received_data(buffer);
+        if (!request_complete)
+            break;
+
+        if (received_data == "quit" || abortRequested)
+            break;
 
         std::string response;
-        //Verarbeitet den LOGIN-Befehl auf der Serverseite
+        // Verarbeitet den LOGIN-Befehl auf der Serverseite
         if (received_data.rfind("LOGIN\n", 0) == 0)
         {
             std::string login_data = received_data.substr(6);
@@ -248,9 +299,9 @@ void clientCommunication(int current_socket, std::string mail_spool_directory)
                 response = "ERR\n";
             }
         }
-            else if (!authenticated)//Nur angemeldete Benutzer duerfen Befehle ausfuehren
+        else if (!authenticated) // Nur angemeldete Benutzer duerfen Befehle ausfuehren
         {
-            
+
             response = "ERR\n";
         }
         else
@@ -267,7 +318,27 @@ void clientCommunication(int current_socket, std::string mail_spool_directory)
 
         memset(&buffer, 0, BUF); // reset received_data for the next command.
 
-        if (send(current_socket, response.c_str(), response.length(), 0) == -1)
+        std::size_t total_sent = 0;
+        std::size_t expected = response.length();
+
+        while (total_sent < expected)
+        {
+            ssize_t sent_size = send(
+                current_socket,
+                response.c_str() + total_sent,
+                expected - total_sent,
+                0);
+
+            if (sent_size <= 0)
+            {
+                perror("send error");
+                break;
+            }
+
+            total_sent += static_cast<std::size_t>(sent_size);
+        }
+
+        if (total_sent < expected)
         {
             break;
         }

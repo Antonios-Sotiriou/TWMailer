@@ -95,28 +95,35 @@ int main(int argc, char **argv)
                 (void)clear_result;
                 continue;
             }
-            else if (strncmp(buffer, "LOGIN", 5) == 0) {
-                if (!user_logged_in) {
+            else if (strncmp(buffer, "LOGIN", 5) == 0)
+            {
+                if (!user_logged_in)
+                {
                     user_logged_in = login(user, create_socket);
                     // user_logged_in = true;
-                    if (!user_logged_in) {
+                    if (!user_logged_in)
+                    {
                         printf("User login failed!\n");
                         continue;
                     }
                 }
-            } else {
+            }
+            else
+            {
                 continue;
             }
 
-            if (user_logged_in) 
+            if (user_logged_in)
             {
-                while (1) 
+                while (1)
                 {
                     printf("commands (SEND, LIST, READ, DEL, CLEAR, LOGOUT, QUIT) ");
+                    std::string outgoing; // Stores the complete request before sending it.
+                    
                     if (fgets(buffer, BUF - 1, stdin) != NULL)
                     {
                         // SEND DATA
-                        std::string outgoing; // Stores the complete request before sending it.
+                        
 
                         if (strncmp(buffer, "QUIT", 4) == 0)
                         {
@@ -156,30 +163,100 @@ int main(int argc, char **argv)
                         }
 
                         // Send the complete request to the server.
-                        if (send(create_socket, outgoing.c_str(), outgoing.length(), 0) == -1)
+                        std::size_t total_sent = 0;
+                        std::size_t expected = outgoing.length();
+
+                        while (total_sent < expected)
                         {
-                            perror("send error");
+                            ssize_t sent_size = send(
+                                create_socket,
+                                outgoing.c_str() + total_sent,
+                                expected - total_sent,
+                                0);
+
+                            if (sent_size <= 0)
+                            {
+                                perror("send error");
+                                break;
+                            }
+
+                            total_sent += static_cast<std::size_t>(sent_size);
+                        }
+
+                        if (total_sent < expected)
+                        {
                             break;
                         }
                     }
 
                     // RECEIVE FEEDBACK. This function blocks until it receives a response from the server.
-                    size = recv(create_socket, buffer, BUF - 1, 0);
-                    if (size == -1)
+                    // RECEIVE FEEDBACK
+                    std::string response;
+                    std::string method = outgoing.substr(0, outgoing.find('\n'));
+                    bool response_complete = false;
+
+                    while (!response_complete)
                     {
-                        perror("recv error");
-                        break;
-                    }
-                    else if (size == 0)
-                    {
-                        printf("Server closed remote socket\n");
-                        break;
-                    }
-                    else
-                    {
+                        size = recv(create_socket, buffer, BUF - 1, 0);
+
+                        if (size == -1)
+                        {
+                            perror("recv error");
+                            break;
+                        }
+                        else if (size == 0)
+                        {
+                            printf("Server closed remote socket\n");
+                            break;
+                        }
+
                         buffer[size] = '\0';
-                        printf("%s\n", buffer);
+                        response += buffer;
+
+                        if (response == "ERR\n")
+                            response_complete = true;
+
+                        else if (method == "READ")
+                        {
+                            if (response.size() >= 2 &&
+                                response.substr(response.length() - 2) == ".\n")
+                                response_complete = true;
+                        }
+                        else if (method == "LIST")
+                        {
+                            std::size_t header_end = response.find('\n');
+
+                            if (header_end < response.length())
+                            {
+                                std::string header = response.substr(0, header_end);
+                                int expected = 1;
+
+                                if (header.find("Total messages: ") == 0)
+                                    expected = atoi(header.substr(16).c_str()) + 1;
+
+                                int actual = 0;
+
+                                for (char character : response)
+                                {
+                                    if (character == '\n')
+                                        actual++;
+                                }
+
+                                if (actual >= expected)
+                                    response_complete = true;
+                            }
+                        }
+                        else
+                        {
+                            if (response == "OK\n")
+                                response_complete = true;
+                        }
                     }
+
+                    if (!response_complete)
+                        break;
+
+                    printf("%s\n", response.c_str());
                 }
             }
         }
@@ -205,7 +282,6 @@ int main(int argc, char **argv)
 static void send(std::string &outgoing)
 {
     outgoing = "SEND\n"; // Add the SEND command to the request.
-   
 
     char line[BUF]; // Temporary buffer for reading user input.
 
@@ -235,7 +311,6 @@ static void send(std::string &outgoing)
 static void del(std::string &outgoing)
 {
     outgoing = "DEL\n"; // Add the DEL command to the request.
-   
 
     char line[BUF]; // Temporary buffer for reading user input.
 
@@ -247,12 +322,11 @@ static void del(std::string &outgoing)
 static void list(std::string &outgoing)
 {
     outgoing = "LIST\n";
-
 }
 static void read(std::string &outgoing)
 {
     outgoing = "READ\n";
-  
+
     char line[BUF];
 
     printf("Message number: ");
@@ -261,37 +335,64 @@ static void read(std::string &outgoing)
 
     outgoing += line;
 }
-static bool login(std::string &user, int current_socket) {
+static bool login(std::string &user, int current_socket)
+{
 
     printf("User (max 8 chars): ");
     std::cin >> user;
     std::cin.get(); // Clears the new line char left in stdin
 
-    if (isValidUsername(user)) {
+    if (isValidUsername(user))
+    {
         std::string password = getpass();
 
-        std::string request = "LOGIN\n" + user + "\n" + password + "\n"; //Sendet die Login-Daten an den Server
+        std::string request = "LOGIN\n" + user + "\n" + password + "\n"; // Sendet die Login-Daten an den Server
 
-        if (send(current_socket, request.c_str(), request.length(), 0) == -1)
+        std::size_t total_sent = 0;
+        std::size_t expected = request.length();
+
+        while (total_sent < expected)
         {
-            perror("Login send error");
-            return false;
+            ssize_t sent_size = send(
+                current_socket,
+                request.c_str() + total_sent,
+                expected - total_sent,
+                0);
+
+            if (sent_size <= 0)
+            {
+                perror("Login send error");
+                return false;
+            }
+
+            total_sent += static_cast<std::size_t>(sent_size);
         }
 
         char response[BUF];
-        int size = recv(current_socket, response, BUF - 1, 0);
+        std::string received_response;
+        bool response_complete = false;
 
-        if (size <= 0)
+        while (!response_complete)
         {
-            return false;
+            int size = recv(current_socket, response, BUF - 1, 0);
+
+            if (size <= 0)
+            {
+                return false;
+            }
+
+            response[size] = '\0';
+            received_response += response;
+
+            if (received_response == "OK\n" || received_response == "ERR\n")
+            {
+                response_complete = true;
+            }
         }
 
-        response[size] = '\0';
-
-        return strcmp(response, "OK\n") == 0;
+        return received_response == "OK\n";
     }
 
     printf("Invalid Username!\n");
     return false;
 }
-
